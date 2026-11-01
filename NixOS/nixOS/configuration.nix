@@ -38,6 +38,8 @@
     pulse.enable = true;
   };
 
+programs.nix-ld.enable = true;
+
   users.users.mrtaichi = {
     isNormalUser = true;
     extraGroups = [ "wheel" "libvirtd" "podman"]; # Enable ‘sudo’ for the user. Y VMs

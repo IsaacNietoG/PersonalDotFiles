@@ -143,6 +143,13 @@ Y activo el soporte para tener sonido en mi máquina de trabajo usando PipeWire.
   };
 #+end_src
 
+Para algunos programas, necesitaré usar binarios que están linkeados dinámicamente. Debido a que NixOS no es FHS-compliant, esto requiere su propio parche el cual habilito con:
+
+#+begin_src nix :tangle ../nixOS/configuration.nix
+programs.nix-ld.enable = true;
+#+end_src
+
+
 ** Cuentas de usuario
 
 Mi equipo de trabajo solamente tiene un usuario interactivo: el mío.
