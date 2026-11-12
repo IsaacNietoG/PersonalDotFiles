@@ -252,7 +252,6 @@ programs.nix-ld.enable = true;
       ncrack
       nth
       pywhisker
-      sh4d0wup
       spearspray
       spraycharles
       thc-hydra
