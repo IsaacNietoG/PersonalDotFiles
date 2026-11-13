@@ -88,7 +88,7 @@ install_package "cmake"
 install_package "cpio"
 
 echo -e "\n${GREEN}Installing Hyprland config...${NC}"
-create_symlink "$REPO_ROOT/hypr/hyprland.conf" ~/.config/hypr/hyprland.conf
+create_symlink "$REPO_ROOT/hypr/hyprland.lua" ~/.config/hypr/hyprland.lua
 create_symlink "$REPO_ROOT/hypr/hyprpaper.conf" ~/.config/hypr/hyprpaper.conf
 create_symlink "$REPO_ROOT/waybar/config.jsonc" ~/.config/waybar/config.jsonc
 
