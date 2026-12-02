@@ -50,6 +50,33 @@
           org-download-abbreviate-filename-function #'file-relative-name)
     (setq org-download-link-format-function #'org-download-link-format-function-default))
 
+(use-package! ansi-color
+  :commands (ansi-color-apply-on-region))
+
+(after! org
+  (require 'ansi-color)
+  (setq ansi-color-apply-face-function #'ansi-color-apply-overlay-face)
+  (defun my/org-ansi-colorize-all-results ()
+    (interactive)
+    (save-excursion
+      (goto-char (point-min))
+      (while (re-search-forward org-babel-result-regexp nil t)
+        (let ((beg (match-beginning 0))
+              (end (org-babel-result-end))
+              (ansi-color-context-region nil))
+          (ansi-color-apply-on-region beg end)))))
+  
+  (add-hook 'org-babel-after-execute-hook #'my/org-ansi-colorize-all-results)
+  (add-hook 'org-mode-hook #'my/org-ansi-colorize-all-results)
+  (defun my/org-export-ansi-to-faces (_backend)
+    (require 'htmlize)
+    (my/org-ansi-colorize-all-results)
+    (dolist (ov (overlays-in (point-min) (point-max)))
+      (when-let ((face (overlay-get ov 'face)))
+        (put-text-property (overlay-start ov) (overlay-end ov) 'face face))))
+  
+  (add-hook 'org-export-before-processing-functions #'my/org-export-ansi-to-faces))
+
 (use-package! gptel
   :config
   (setq gptel-backend

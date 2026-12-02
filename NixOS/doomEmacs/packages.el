@@ -4,6 +4,8 @@
 
 (package! org-download)
 
+(package! htmlize)
+
 (package! gptel)
 
 (package! copilot

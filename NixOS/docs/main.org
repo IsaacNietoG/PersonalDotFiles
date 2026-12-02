@@ -1053,7 +1053,6 @@ Así que nos quedamos solamente con el módulo default, el cual *obviamente* vie
 
 #+end_src
 
-
 ** config.el
 
 #+begin_quote
@@ -1267,7 +1266,6 @@ Por ahora tengo un flujo de trabajo bastante sencillo, por lo que solamente defi
 
 Con esto terminamos la subsección dedicada a mi config.el, ya casi nos falta poco para terminar la sección de Doom Emacs, solamente nos falta la sección de packages.el
 
-
 ** packages.el
 
 #+begin_quote
@@ -1288,7 +1286,6 @@ Parte del flujo de trabajo -que debería de documentar- en mi agenda Org requier
 
 
 Terminando este archivo, finalmente tenemos completa la configuración de Doom Emacs
-
 
 ** Pegar imágenes del portapapeles
 
@@ -1349,6 +1346,83 @@ wl-clipboard es un paquete del sistema que permite, como su nombre lo dice, mani
 wl-clipboard
 #+end_src
 
+** Colores en org outputs
+:PROPERTIES:
+:ID:       55e625d2-a0c9-4d3f-a84b-94d3b36b708c
+:END:
+Muy frecuentemente, me gusta ejecutar comandos dentro de mis archivos org. Para estos casos, muchas veces estos comandos muestran sus salidas junto con caracteres ANSI, que si no son manejados correctamente, se ven horribles.
+
+Para dar un ejemplo, ejecutamos el siguiente comando y observamos qué salida imprime:
+
+#+attr_org: :width 600px
+[[file:main-img/_20261202_100948screenshot.png]]
+
+Este comando debería de imprimir los 256 colores en ANSI, pero, debido a que Emacs no tiene soporte nativo para estos caracteres, se verá así, todo horrible.
+
+Lo que buscamos es algo así:
+#+attr_org: :width 600px
+[[file:main-img/_20261202_101115screenshot.png]]
+
+Y para esto, procedemos de la siguiente forma:
+
+Necesitaremos dos paquetes: =ansi-color=, que será el encargado de "colorear" la salida de los comandos. Y =htmlize=, que será el encargado de una conversión a HTML que necesitaré para mi flujo de trabajo.
+
+El único que no viene por defecto es el segundo, así que lo declaramos en =packages.el=
+
+#+begin_src lisp :eval never :tangle ../doomEmacs/packages.el
+(package! htmlize)
+#+end_src
+
+#+begin_src lisp :tangle ../doomEmacs/config.el :noweb tangle :eval never
+(use-package! ansi-color
+  :commands (ansi-color-apply-on-region))
+#+end_src
+
+Luego, para empezar, diferimos la carga hasta que org esté disponible y dividimos la solución en tres responsabilidades: configurar el motor de colores, colorear el búfer interactivo y preservar esos colores al exportar el documento.
+
+#+begin_src lisp :tangle ../doomEmacs/config.el :noweb tangle :eval never
+(after! org
+  <<configuracion-base-ansi>>
+  <<coloreado-en-buffer>>
+  <<preservacion-al-exportar>>)
+#+end_src
+
+Cargamos la librería integrada ansi-color y le indicamos que aplique los colores mediante overlays en lugar de propiedades de texto directas, evitando conflictos con el resaltado de sintaxis propio de Org.
+
+#+begin_src lisp :eval never :noweb-ref configuracion-base-ansi
+(require 'ansi-color)
+(setq ansi-color-apply-face-function #'ansi-color-apply-overlay-face)
+#+end_src
+
+Recorremos todo el documento buscando bloques de resultados (org-babel-result-regexp) y aplicamos el filtro ANSI sobre sus límites. Conectamos esta función tanto al abrir un archivo Org como inmediatamente después de ejecutar cualquier bloque de código.
+
+#+begin_src lisp :eval never :noweb-ref coloreado-en-buffer
+(defun my/org-ansi-colorize-all-results ()
+  (interactive)
+  (save-excursion
+    (goto-char (point-min))
+    (while (re-search-forward org-babel-result-regexp nil t)
+      (let ((beg (match-beginning 0))
+            (end (org-babel-result-end))
+            (ansi-color-context-region nil))
+        (ansi-color-apply-on-region beg end)))))
+
+(add-hook 'org-babel-after-execute-hook #'my/org-ansi-colorize-all-results)
+(add-hook 'org-mode-hook #'my/org-ansi-colorize-all-results)
+#+end_src
+
+Los exportadores de Org (como HTML o LaTeX vía htmlize) ignoran los overlays y solo leen propiedades de texto (text-properties). Antes de iniciar el proceso de exportación, nos aseguramos de que los resultados estén coloreados y convertimos cada overlay con atributo face en una propiedad de texto permanente en el búfer temporal de exportación.
+
+#+begin_src lisp :eval never :noweb-ref preservacion-al-exportar
+(defun my/org-export-ansi-to-faces (_backend)
+  (require 'htmlize)
+  (my/org-ansi-colorize-all-results)
+  (dolist (ov (overlays-in (point-min) (point-max)))
+    (when-let ((face (overlay-get ov 'face)))
+      (put-text-property (overlay-start ov) (overlay-end ov) 'face face))))
+
+(add-hook 'org-export-before-processing-functions #'my/org-export-ansi-to-faces)
+#+end_src
 
 * Hyprland
 
