@@ -1472,6 +1472,7 @@ Con todo esto, ahora tenemos colores ANSI en nuestros bloques de resultados de o
 #+attr_org: :width 600px
 [[file:main-img/_20261203_110542screenshot.png]]
 
+Queda pendiente solamente trabajar un bug menor con los hooks. No se aplica la función al abrir el archivo, entonces hay que aplicarla a mano.
 
 
 * Hyprland
