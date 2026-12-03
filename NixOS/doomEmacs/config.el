@@ -55,25 +55,56 @@
 
 (after! org
   (require 'ansi-color)
-  (setq ansi-color-apply-face-function #'ansi-color-apply-overlay-face)
+
+  (defun my/org-ansi-colorize-region-nondestructive (beg end)
+    "Aplica colores ANSI entre BEG y END usando overlays sin borrar los códigos."
+    (save-excursion
+      (remove-overlays beg end 'my-ansi-overlay t)
+      (let* ((raw-text (buffer-substring-no-properties beg end))
+             (colored-text (ansi-color-apply raw-text))
+             (raw-idx 0)
+             (col-idx 0)
+             (raw-len (length raw-text))
+             (col-len (length colored-text)))
+        (goto-char beg)
+        (while (re-search-forward ansi-color-control-seq-regexp end t)
+          (let ((ov-esc (make-overlay (match-beginning 0) (match-end 0))))
+            (overlay-put ov-esc 'invisible t)
+            (overlay-put ov-esc 'my-ansi-overlay t)))
+        (while (and (< raw-idx raw-len) (< col-idx col-len))
+          (if (and (string-match ansi-color-control-seq-regexp raw-text raw-idx)
+                   (= (match-beginning 0) raw-idx))
+              ;; Saltar la secuencia de escape en el texto crudo
+              (setq raw-idx (match-end 0))
+            ;; Proyectar el face del carácter visible y avanzar ambos cursores
+            (when-let ((face (get-text-property col-idx 'face colored-text)))
+              (let ((ov (make-overlay (+ beg raw-idx) (+ beg raw-idx 1))))
+                (overlay-put ov 'face face)
+                (overlay-put ov 'my-ansi-overlay t)))
+            (setq raw-idx (1+ raw-idx)
+                  col-idx (1+ col-idx)))))))
   (defun my/org-ansi-colorize-all-results ()
+    "Aplica colores ANSI no destructivos a todos los bloques #+RESULTS:."
     (interactive)
     (save-excursion
       (goto-char (point-min))
       (while (re-search-forward org-babel-result-regexp nil t)
         (let ((beg (match-beginning 0))
-              (end (org-babel-result-end))
-              (ansi-color-context-region nil))
-          (ansi-color-apply-on-region beg end)))))
+              (end (org-babel-result-end)))
+          (my/org-ansi-colorize-region-nondestructive beg end)))))
   
-  (add-hook 'org-babel-after-execute-hook #'my/org-ansi-colorize-all-results)
-  (add-hook 'org-mode-hook #'my/org-ansi-colorize-all-results)
+  (add-hook 'org-babel-after-execute-hook #'my/org-ansi-colorize-all-results 90)
+  (add-hook 'org-mode-hook #'my/org-ansi-colorize-all-results 90)
   (defun my/org-export-ansi-to-faces (_backend)
     (require 'htmlize)
     (my/org-ansi-colorize-all-results)
     (dolist (ov (overlays-in (point-min) (point-max)))
-      (when-let ((face (overlay-get ov 'face)))
-        (put-text-property (overlay-start ov) (overlay-end ov) 'face face))))
+      (when (overlay-get ov 'my-ansi-overlay)
+        (cond
+         ((overlay-get ov 'face)
+          (put-text-property (overlay-start ov) (overlay-end ov) 'face (overlay-get ov 'face)))
+         ((overlay-get ov 'invisible)
+          (put-text-property (overlay-start ov) (overlay-end ov) 'invisible t))))))
   
   (add-hook 'org-export-before-processing-functions #'my/org-export-ansi-to-faces))
 

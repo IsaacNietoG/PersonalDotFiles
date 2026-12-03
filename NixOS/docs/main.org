@@ -1382,47 +1382,97 @@ Luego, para empezar, diferimos la carga hasta que org esté disponible y dividim
 
 #+begin_src lisp :tangle ../doomEmacs/config.el :noweb tangle :eval never
 (after! org
-  <<configuracion-base-ansi>>
-  <<coloreado-en-buffer>>
-  <<preservacion-al-exportar>>)
+  (require 'ansi-color)
+
+  <<motor-proyeccion-ansi>>
+  <<aplicacion-en-buffer>>
+  <<preservacion-en-exportacion>>)
 #+end_src
 
-Cargamos la librería integrada ansi-color y le indicamos que aplique los colores mediante overlays en lugar de propiedades de texto directas, evitando conflictos con el resaltado de sintaxis propio de Org.
+Extraemos el texto crudo de la región (raw-text) y generamos su versión limpia y coloreada en memoria (colored-text). Antes de crear nuevos overlays, eliminamos los anteriores marcados con my-ansi-overlay para garantizar idempotencia.
+El proceso se divide en dos fases: primero ocultar las secuencias en el búfer real y luego alinear ambos índices (raw-idx y col-idx) para transferir los colores carácter a carácter.
 
-#+begin_src lisp :eval never :noweb-ref configuracion-base-ansi
-(require 'ansi-color)
-(setq ansi-color-apply-face-function #'ansi-color-apply-overlay-face)
+#+begin_src lisp :eval never :noweb-ref motor-proyeccion-ansi :noweb tangle
+(defun my/org-ansi-colorize-region-nondestructive (beg end)
+  "Aplica colores ANSI entre BEG y END usando overlays sin borrar los códigos."
+  (save-excursion
+    (remove-overlays beg end 'my-ansi-overlay t)
+    (let* ((raw-text (buffer-substring-no-properties beg end))
+           (colored-text (ansi-color-apply raw-text))
+           (raw-idx 0)
+           (col-idx 0)
+           (raw-len (length raw-text))
+           (col-len (length colored-text)))
+      <<ocultar-secuencias-escape>>
+      <<mapear-faces-a-buffer>>)))
 #+end_src
 
-Recorremos todo el documento buscando bloques de resultados (org-babel-result-regexp) y aplicamos el filtro ANSI sobre sus límites. Conectamos esta función tanto al abrir un archivo Org como inmediatamente después de ejecutar cualquier bloque de código.
+Recorremos la región en el búfer real buscando cada código de control (\e[...m) y lo cubrimos con un overlay invisible. Así el usuario ve el resultado limpio en pantalla sin alterar el contenido guardado en disco.
 
-#+begin_src lisp :eval never :noweb-ref coloreado-en-buffer
+#+begin_src lisp :eval never :noweb-ref ocultar-secuencias-escape
+(goto-char beg)
+(while (re-search-forward ansi-color-control-seq-regexp end t)
+  (let ((ov-esc (make-overlay (match-beginning 0) (match-end 0))))
+    (overlay-put ov-esc 'invisible t)
+    (overlay-put ov-esc 'my-ansi-overlay t)))
+#+end_src
+
+Como colored-text ya no contiene códigos de escape, su longitud es menor que raw-text. Recorremos ambas cadenas en paralelo: cuando raw-idx tropieza con una secuencia de escape, la salta sin mover col-idx; cuando ambos apuntan a un carácter visible, copiamos el face de colored-text hacia la posición (+ beg raw-idx) del búfer.
+
+#+begin_src lisp :eval never :noweb-ref mapear-faces-a-buffer
+(while (and (< raw-idx raw-len) (< col-idx col-len))
+  (if (and (string-match ansi-color-control-seq-regexp raw-text raw-idx)
+           (= (match-beginning 0) raw-idx))
+      ;; Saltar la secuencia de escape en el texto crudo
+      (setq raw-idx (match-end 0))
+    ;; Proyectar el face del carácter visible y avanzar ambos cursores
+    (when-let ((face (get-text-property col-idx 'face colored-text)))
+      (let ((ov (make-overlay (+ beg raw-idx) (+ beg raw-idx 1))))
+        (overlay-put ov 'face face)
+        (overlay-put ov 'my-ansi-overlay t)))
+    (setq raw-idx (1+ raw-idx)
+          col-idx (1+ col-idx))))
+#+end_src
+
+#+begin_src lisp :eval never :noweb-ref aplicacion-en-buffer
 (defun my/org-ansi-colorize-all-results ()
+  "Aplica colores ANSI no destructivos a todos los bloques #+RESULTS:."
   (interactive)
   (save-excursion
     (goto-char (point-min))
     (while (re-search-forward org-babel-result-regexp nil t)
       (let ((beg (match-beginning 0))
-            (end (org-babel-result-end))
-            (ansi-color-context-region nil))
-        (ansi-color-apply-on-region beg end)))))
+            (end (org-babel-result-end)))
+        (my/org-ansi-colorize-region-nondestructive beg end)))))
 
-(add-hook 'org-babel-after-execute-hook #'my/org-ansi-colorize-all-results)
-(add-hook 'org-mode-hook #'my/org-ansi-colorize-all-results)
+(add-hook 'org-babel-after-execute-hook #'my/org-ansi-colorize-all-results 90)
+(add-hook 'org-mode-hook #'my/org-ansi-colorize-all-results 90)
 #+end_src
 
-Los exportadores de Org (como HTML o LaTeX vía htmlize) ignoran los overlays y solo leen propiedades de texto (text-properties). Antes de iniciar el proceso de exportación, nos aseguramos de que los resultados estén coloreados y convertimos cada overlay con atributo face en una propiedad de texto permanente en el búfer temporal de exportación.
+Los exportadores de Org (como HTML o LaTeX vía htmlize) trabajan sobre un búfer temporal e ignoran los overlays visuales: solo respetan propiedades de texto (text-properties).
+Antes de exportar, ejecutamos el coloreado y filtramos exclusivamente nuestros overlays (my-ansi-overlay) para transferir tanto sus colores (face) como su ocultamiento (invisible) directamente a propiedades de texto permanentes en el búfer de exportación. Gracias a la etiqueta my-ansi-overlay, evitamos interferir con otros overlays de Org (como plegados de encabezados o vistas previas de LaTeX).
 
-#+begin_src lisp :eval never :noweb-ref preservacion-al-exportar
+#+begin_src lisp :eval never :noweb-ref preservacion-en-exportacion
 (defun my/org-export-ansi-to-faces (_backend)
   (require 'htmlize)
   (my/org-ansi-colorize-all-results)
   (dolist (ov (overlays-in (point-min) (point-max)))
-    (when-let ((face (overlay-get ov 'face)))
-      (put-text-property (overlay-start ov) (overlay-end ov) 'face face))))
+    (when (overlay-get ov 'my-ansi-overlay)
+      (cond
+       ((overlay-get ov 'face)
+        (put-text-property (overlay-start ov) (overlay-end ov) 'face (overlay-get ov 'face)))
+       ((overlay-get ov 'invisible)
+        (put-text-property (overlay-start ov) (overlay-end ov) 'invisible t))))))
 
 (add-hook 'org-export-before-processing-functions #'my/org-export-ansi-to-faces)
 #+end_src
+
+Con todo esto, ahora tenemos colores ANSI en nuestros bloques de resultados de org-mode. Persistentes entre guardados.
+
+#+attr_org: :width 600px
+[[file:main-img/_20261203_110542screenshot.png]]
+
+
 
 * Hyprland
 
